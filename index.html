@@ -164,12 +164,19 @@ $('go').onclick = () => {
   });
   html += '<button id="again">🔄 新的一輪</button>';
   out.innerHTML = html;
+  save();
 };
+// 主畫面 App 被 iOS 關掉後會重新載入，所以把輸入與賽程（含完成狀態）存起來
+const save = () => localStorage.setItem('openplay', JSON.stringify({ names: $('names').value, courts: $('courts').value, out: $('out').innerHTML }));
+try {
+  const s = JSON.parse(localStorage.getItem('openplay'));
+  if (s) { $('names').value = s.names; $('courts').value = s.courts; $('out').innerHTML = s.out; }
+} catch {}
 $('out').onclick = e => {
   const t = e.target.closest('[data-say]'); if (t) say(t.dataset.say);
   if (e.target.id === 'again') { $('go').click(); scrollTo({ top: 0, behavior: 'smooth' }); }
   const d = e.target.closest('.done-btn');
-  if (d) d.textContent = d.closest('.round').classList.toggle('done') ? '↺ 取消完成' : '✓ 比賽完成';
+  if (d) { d.textContent = d.closest('.round').classList.toggle('done') ? '↺ 取消完成' : '✓ 比賽完成'; save(); }
 };
 </script>
 </body>
