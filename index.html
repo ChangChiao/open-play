@@ -80,6 +80,7 @@
   </header>
   <section class="panel">
     <label>人名（換行、逗號或空白分隔）<textarea id="names" placeholder="小明&#10;小華&#10;阿美&#10;阿傑&#10;..."></textarea></label>
+    <label style="margin-top:14px">不能同組（每行一組，例如：小明 小華）<textarea id="avoid" style="height:80px" placeholder="小明 小華"></textarea></label>
     <div class="row">
       <label>場地數<input id="courts" type="number" min="1" value="1"></label>
       <div class="btns"><button id="clear">🗑 清空名字</button><button id="go">產生賽程</button></div>
@@ -92,7 +93,8 @@
 // ponytail: 隨機重試 + 貪婪，不保證最佳解；人數 ~20 以內很夠用。
 function attempt(n, allPairs, courts) {
   let left = allPairs.slice();
-  const rest = Array(n).fill(0), play = Array(n).fill(0), remain = Array(n).fill(n - 1), rounds = [];
+  const rest = Array(n).fill(0), play = Array(n).fill(0), remain = Array(n).fill(0), rounds = [];
+  for (const p of allPairs) { remain[p[0]]++; remain[p[1]]++; }
   let maxRest = 0, maxPlay = 0;
   while (left.length >= 2) {
     const ranked = left
@@ -124,9 +126,9 @@ function attempt(n, allPairs, courts) {
   return { rounds, left, maxRest, maxPlay, score: left.length * 10000 + over * 1000 + (maxRest + maxPlay) * 10 + rounds.length };
 }
 
-function schedule(n, courts, tries = 3000) {
+function schedule(n, courts, banned, tries = 3000) {
   const pairs = [];
-  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) pairs.push([i, j]);
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) if (!banned.has(i + ',' + j)) pairs.push([i, j]);
   let best = null;
   for (let t = 0; t < tries; t++) {
     const r = attempt(n, pairs, courts);
@@ -148,7 +150,13 @@ $('go').onclick = () => {
   const courts = Math.max(1, parseInt($('courts').value) || 1);
   const out = $('out');
   if (names.length < 4) { out.innerHTML = '<p class="warn">至少要 4 個人。</p>'; return; }
-  const r = schedule(names.length, courts);
+  // 每行列出的人兩兩不能同組
+  const banned = new Set();
+  for (const line of $('avoid').value.split('\n')) {
+    const ids = line.split(/[\s,，、]+/).map(x => names.indexOf(x)).filter(i => i >= 0).sort((a, b) => a - b);
+    for (let a = 0; a < ids.length; a++) for (let b = a + 1; b < ids.length; b++) banned.add(ids[a] + ',' + ids[b]);
+  }
+  const r = schedule(names.length, courts, banned);
   const nm = i => names[i];
   const esc = s => s.replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   let html = `<p class="muted summary">${names.length} 人，共 ${r.rounds.length} 輪；最長連續休息 ${r.maxRest} 輪（已打完所有搭檔的人不計）、最長連續上場 ${r.maxPlay} 輪。</p>`;
@@ -171,10 +179,10 @@ $('go').onclick = () => {
   save();
 };
 // 主畫面 App 被 iOS 關掉後會重新載入，所以把輸入與賽程（含完成狀態）存起來
-const save = () => localStorage.setItem('openplay', JSON.stringify({ names: $('names').value, courts: $('courts').value, out: $('out').innerHTML }));
+const save = () => localStorage.setItem('openplay', JSON.stringify({ names: $('names').value, avoid: $('avoid').value, courts: $('courts').value, out: $('out').innerHTML }));
 try {
   const s = JSON.parse(localStorage.getItem('openplay'));
-  if (s) { $('names').value = s.names; $('courts').value = s.courts; $('out').innerHTML = s.out; }
+  if (s) { $('names').value = s.names; $('avoid').value = s.avoid || ''; $('courts').value = s.courts; $('out').innerHTML = s.out; }
 } catch {}
 $('clear').onclick = () => { $('names').value = ''; $('names').focus(); save(); };
 $('out').onclick = e => {
