@@ -39,8 +39,8 @@
     cursor:pointer; transition:transform .1s, filter .15s, box-shadow .15s; white-space:nowrap; }
   button:hover { filter:brightness(1.08); }
   button:active { transform:scale(.96); }
-  #go, #again { padding:12px 24px; font-size:17px; box-shadow:0 6px 16px color-mix(in srgb, var(--accent) 35%, transparent); }
-  #again { display:block; margin:24px auto 0; }
+  #go, #again, #shuffle { padding:12px 24px; font-size:17px; box-shadow:0 6px 16px color-mix(in srgb, var(--accent) 35%, transparent); }
+  .end { display:flex; justify-content:center; gap:12px; flex-wrap:wrap; margin-top:24px; }
   /* 兩顆按鈕綁在一起，窄螢幕換行時也並排各佔一半 */
   .btns { display:flex; gap:12px; flex:1; }
   .btns button { flex:1; }
@@ -170,17 +170,54 @@ $('go').onclick = () => {
   r.rounds.forEach((rd, k) => {
     const speech = `第${k + 1}輪。` + rd.matches.map(([a, b], c) =>
       `${courts > 1 ? `第${c + 1}場地，` : ''}${nm(a[0])}和${nm(a[1])}，對戰，${nm(b[0])}和${nm(b[1])}。`).join('');
-    html += `<div class="round"><h3><span class="badge">第 ${k + 1} 輪</span><span class="actions"><button data-say="${esc(speech)}">🔊 唱名</button><button class="done-btn">✓ 比賽完成</button></span></h3>` +
+    html += `<div class="round" data-play="${esc(rd.matches.flat(2).map(nm).join(','))}"><h3><span class="badge">第 ${k + 1} 輪</span><span class="actions"><button data-say="${esc(speech)}">🔊 唱名</button><button class="done-btn">✓ 比賽完成</button></span></h3>` +
       rd.matches.map(([a, b], c) => `<div class="match">${courts > 1 ? `<div class="court">場地 ${c + 1}</div>` : ''}` +
         `<div class="team a">${esc(nm(a[0]))}、${esc(nm(a[1]))}<small>一組</small></div><div class="vs">VS</div>` +
         `<div class="team b">${esc(nm(b[0]))}、${esc(nm(b[1]))}<small>一組</small></div></div>`).join('') +
       (rd.resting.length ? `<div class="muted resting">😴 休息：${rd.resting.map(i => esc(nm(i))).join('、')}</div>` : '') + '</div>';
   });
-  html += '<button id="again">🔄 新的一輪</button>';
+  html += '<div class="end"><button id="shuffle">🔀 打亂順序</button><button id="again">🔄 新的一輪</button></div>';
   out.innerHTML = html;
   collapse();
   save();
 };
+// 對戰組合不變，只打亂未完成的輪次（已完成的留在原位），取連打／連休超標最少的排法
+// ponytail: 已打完所有搭檔的人休息也會被算進連休，比產生賽程時嚴格一點
+function shuffleRounds() {
+  const out = $('out'), all = [...out.querySelectorAll('.round')];
+  const free = all.map((_, i) => i).filter(i => !all[i].classList.contains('done'));
+  if (free.length < 2) return;
+  const players = all.map(r => new Set(r.dataset.play.split(',')));
+  const everyone = new Set(players.flatMap(s => [...s]));
+  const cost = order => {
+    let c = 0;
+    for (const p of everyone) {
+      let play = 0, rest = 0;
+      for (const i of order) {
+        if (players[i].has(p)) { play++; rest = 0; } else { rest++; play = 0; }
+        c += 10 * (play > 2) + (rest > 2);
+      }
+    }
+    return c;
+  };
+  let best = null, bestCost = Infinity;
+  for (let t = 0; t < 2000; t++) {
+    const f = free.slice();
+    for (let i = f.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [f[i], f[j]] = [f[j], f[i]]; }
+    let k = 0; const order = all.map((_, i) => all[i].classList.contains('done') ? i : f[k++]);
+    if (order.every((v, i) => v === i)) continue; // 跟原本一樣就不算
+    const c = cost(order);
+    if (c < bestCost) { best = order; bestCost = c; }
+  }
+  const end = out.querySelector('.end');
+  best.forEach((i, k) => {
+    const r = all[i], say = r.querySelector('[data-say]');
+    r.querySelector('.badge').textContent = `第 ${k + 1} 輪`;
+    say.dataset.say = say.dataset.say.replace(/^第\d+輪/, `第${k + 1}輪`);
+    out.insertBefore(r, end);
+  });
+  save();
+}
 const getNames = () => [...new Set($('names').value.split(/[\s,，、]+/).filter(Boolean))];
 // 有賽程時收起輸入區，讓賽程在最上面
 const collapse = () => {
@@ -196,6 +233,7 @@ try {
 $('clear').onclick = () => { $('names').value = ''; $('names').focus(); save(); };
 $('out').onclick = e => {
   const t = e.target.closest('[data-say]'); if (t) say(t.dataset.say);
+  if (e.target.id === 'shuffle') shuffleRounds();
   if (e.target.id === 'again') { $('go').click(); scrollTo({ top: 0, behavior: 'smooth' }); }
   const d = e.target.closest('.done-btn');
   if (d) { d.textContent = d.closest('.round').classList.toggle('done') ? '↺ 取消完成' : '✓ 比賽完成'; save(); }
